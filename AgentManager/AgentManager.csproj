@@ -40,6 +40,8 @@
       <HintPath>..\..\..\..\..\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8.1\System.dll</HintPath>
     </Reference>
     <Reference Include="System.Core" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="System.Xml.Linq" />
     <Reference Include="System.Data.DataSetExtensions" />
     <Reference Include="Microsoft.CSharp" />
@@ -88,12 +90,17 @@
     <Compile Include="RestApi\Handlers\SettingsHandler.cs" />
     <Compile Include="RestApi\Helpers\RequestHelper.cs" />
     <Compile Include="RestApi\Helpers\ResponseHelper.cs" />
+    <Compile Include="RestApi\PackageApiRouter.cs" />
     <Compile Include="Services\DashboardService.cs" />
     <Compile Include="Services\DeviceService.cs" />
     <Compile Include="Services\LogService.cs" />
+    <Compile Include="Services\PackageDeploymentService.cs" />
+    <Compile Include="Services\RealRunApiRoute.cs" />
+    <Compile Include="Services\RealSuiteRunService.cs" />
     <Compile Include="Services\RunService.cs" />
     <Compile Include="Services\ScenarioService.cs" />
     <Compile Include="Services\SettingsService.cs" />
+    <Compile Include="V2\SuiteEngine.cs" />
     <EmbeddedResource Include="Form1.resx">
       <DependentUpon>Form1.cs</DependentUpon>
     </EmbeddedResource>

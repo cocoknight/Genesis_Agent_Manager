@@ -1,0 +1,31 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using AgentManager.Repository;
+namespace AgentManager.V2 {
+ public class StepRecord
+    { public int StepId {get;set;} public string StepName {get;set;} public string Action {get;set;} public string Parameters {get;set;} public DateTime? StartTime {get;set;} public DateTime? EndTime {get;set;} public string ResultStatus {get;set;} public double ExecutionSeconds {get {return StartTime.HasValue && EndTime.HasValue ? (EndTime.Value-StartTime.Value).TotalSeconds:0;}}
+    }
+ public class ScenarioRecord 
+    {public int ScenarioId {get;set;} public string ScenarioName {get;set;} public string Description {get;set;} public bool IsSelected {get;set;} public string ScreenshotFile {get;set;} public DateTime? StartTime {get;set;} public DateTime? EndTime {get;set;} public string ResultStatus {get;set;} public double ExecutionSeconds {get{return StartTime.HasValue && EndTime.HasValue ? (EndTime.Value-StartTime.Value).TotalSeconds:0;}} public List<StepRecord> Steps {get;set;} 
+    }
+ public class SuiteRecord {public string SuiteId {get;set;} public string SuiteName {get;set;} public List<ScenarioRecord> Scenarios {get;set;} }
+ public class SuiteRun {public string RunId {get;set;} public string DeviceId {get;set;} public string SuiteId {get;set;} public string SuiteName {get;set;} public string Status {get;set;} public DateTime StartedAt {get;set;} public DateTime? EndedAt {get;set;} public List<ScenarioRecord> Scenarios {get;set;} public double Progress {get {var steps=Scenarios.SelectMany(s=>s.Steps).ToList();return steps.Count==0?0:100.0*steps.Count(s=>s.ResultStatus=="PASS"||s.ResultStatus=="FAIL")/steps.Count;}} }
+ public class SuiteEngine {
+  private readonly MemoryStore db; private readonly LogRepository logs; private readonly Dictionary<string,SuiteRun> runs=new Dictionary<string,SuiteRun>(); private readonly List<SuiteRecord> suites;
+  public SuiteEngine(MemoryStore store,LogRepository log) {db=store;logs=log; suites=new List<SuiteRecord>{new SuiteRecord {SuiteId="SUITE-WU-001",SuiteName="WU Regression",Scenarios=Enumerable.Range(1,10).Select(i=>new ScenarioRecord {ScenarioId=i,ScenarioName=new[]{"Installing_Windows_Update_Removal","Driver_installation_validation","check_pms_ModernStandby","Devicestatus_checker","WU_Download","WU_Install","WU_Reboot","WU_History","WU_DriverCheck","WU_FinalValidation"}[i-1],Description=i==3?"ModernStandby(S3)":"",IsSelected=true,ResultStatus="READY",Steps=Enumerable.Range(1,5).Select(j=>new StepRecord {StepId=j,StepName="Step "+j,Action=j==1?"YoutubeControl":"Validation",Parameters=j==1?"{\"Mode\":\"Launch\",\"WaitMode\":\"Fixed\"}":"{}",ResultStatus="READY"}).ToList()}).ToList()}}; }
+  private static StepRecord Copy(StepRecord s){return new StepRecord{StepId=s.StepId,StepName=s.StepName,Action=s.Action,Parameters=s.Parameters,StartTime=s.StartTime,EndTime=s.EndTime,ResultStatus=s.ResultStatus};}
+  private static ScenarioRecord Copy(ScenarioRecord s){return new ScenarioRecord{ScenarioId=s.ScenarioId,ScenarioName=s.ScenarioName,Description=s.Description,IsSelected=s.IsSelected,ScreenshotFile=s.ScreenshotFile,StartTime=s.StartTime,EndTime=s.EndTime,ResultStatus=s.ResultStatus,Steps=s.Steps.Select(Copy).ToList()};}
+  private static SuiteRecord Copy(SuiteRecord s){return new SuiteRecord{SuiteId=s.SuiteId,SuiteName=s.SuiteName,Scenarios=s.Scenarios.Select(Copy).ToList()};}
+  private static SuiteRun Copy(SuiteRun r){return new SuiteRun{RunId=r.RunId,DeviceId=r.DeviceId,SuiteId=r.SuiteId,SuiteName=r.SuiteName,Status=r.Status,StartedAt=r.StartedAt,EndedAt=r.EndedAt,Scenarios=r.Scenarios.Select(Copy).ToList()};}
+  public List<SuiteRecord> Suites(){lock(db.Gate)return suites.Select(Copy).ToList();}
+  public SuiteRecord Suite(string id){lock(db.Gate){var s=suites.FirstOrDefault(x=>x.SuiteId==id);return s==null?null:Copy(s);}}
+  public List<SuiteRun> Runs(){lock(db.Gate)return runs.Values.Select(Copy).ToList();}
+  public SuiteRun Run(string id){lock(db.Gate){SuiteRun r;return runs.TryGetValue(id,out r)?Copy(r):null;}}
+  public SuiteRun Current(string deviceId){lock(db.Gate){var r=runs.Values.Where(x=>x.DeviceId==deviceId).OrderByDescending(x=>x.StartedAt).FirstOrDefault();return r==null?null:Copy(r);}}
+  public object DeviceDetail(string id){lock(db.Gate){var d=db.Devices.FirstOrDefault(x=>x.DeviceId==id);if(d==null)return null;var r=runs.Values.Where(x=>x.DeviceId==id).OrderByDescending(x=>x.StartedAt).FirstOrDefault();return new {deviceId=d.DeviceId,deviceName=d.DeviceName,modelName=d.ModelName,status=d.Status,currentRun=r==null?null:Copy(r)};}}
+  public SuiteRun Start(string deviceId,string suiteId){SuiteRun r;lock(db.Gate){var d=db.Devices.FirstOrDefault(x=>x.DeviceId==deviceId);var s=suites.FirstOrDefault(x=>x.SuiteId==suiteId);if(d==null||s==null||d.Status!="Idle")return null;d.Status="Running";r=new SuiteRun{RunId="SUITERUN-"+Guid.NewGuid().ToString("N").Substring(0,12).ToUpperInvariant(),DeviceId=deviceId,SuiteId=suiteId,SuiteName=s.SuiteName,Status="Running",StartedAt=DateTime.UtcNow,Scenarios=s.Scenarios.Where(x=>x.IsSelected).Select(Copy).ToList()};runs.Add(r.RunId,r);}Task.Run(()=>Execute(r.RunId));return Copy(r);}
+  private async Task Execute(string id){string deviceId=null;try{SuiteRun r;lock(db.Gate){r=runs[id];deviceId=r.DeviceId;}foreach(var scenario in r.Scenarios){lock(db.Gate){scenario.StartTime=DateTime.UtcNow;scenario.ResultStatus="RUNNING";}foreach(var step in scenario.Steps){lock(db.Gate){step.StartTime=DateTime.UtcNow;step.ResultStatus="RUNNING";}await Task.Delay(700).ConfigureAwait(false);lock(db.Gate){step.EndTime=DateTime.UtcNow;step.ResultStatus="PASS";}logs.Add(id,deviceId,scenario.ScenarioName+" / "+step.StepName+" PASS");}lock(db.Gate){scenario.EndTime=DateTime.UtcNow;scenario.ResultStatus="PASS";}}lock(db.Gate){r.Status="PASS";r.EndedAt=DateTime.UtcNow;}}catch(Exception ex){lock(db.Gate){SuiteRun r;if(runs.TryGetValue(id,out r)){r.Status="FAIL";r.EndedAt=DateTime.UtcNow;}}if(deviceId!=null)logs.Add(id,deviceId,"Suite execution error: "+ex.Message);}finally{lock(db.Gate){var d=db.Devices.FirstOrDefault(x=>x.DeviceId==deviceId);if(d!=null)d.Status="Idle";}}}
+ }
+}
